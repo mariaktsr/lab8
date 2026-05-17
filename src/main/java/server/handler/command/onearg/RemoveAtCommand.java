@@ -43,35 +43,38 @@ public class RemoveAtCommand implements Command {
             return Response.error("Индекс должен быть целым числом");
         }
 
-        try {
-            List<HumanBeing> collection = manager.getCollection();
-            if (index < 0 || index >= collection.size()) {
-                return Response.error("Индекс вне диапазона (0-" + (collection.size() - 1) + ")");
-            }
+            try {
+                List<HumanBeing> collection = manager.getCollection();
+                if (index < 0 || index >= collection.size()) {
+                    return Response.error("Индекс вне диапазона");
+                }
 
-            //получаем ID элемента, который хотим удалить
-            Long id = collection.get(index).getId();
+                Long id = collection.get(index).getId();
 
-            //удаляем из БД
-            boolean deletedFromDb = dbManager.deleteById(id);
-
-            //удаляем из памяти через ПРОКСИ
-            if (deletedFromDb) {
-
+                // === 1. Проверка прав через прокси (ДО БД) ===
                 CollectionManager realManager = (CollectionManager) manager;
                 CollectionManagerProxy proxy = new CollectionManagerProxy(realManager, user.getLogin());
 
-                proxy.removeAt(index);
-                return Response.success("Элемент с индексом " + index + " удалён");
-            } else {
-                return Response.error("Ошибка удаления из базы данных");
+                if (!proxy.isOwner(id, user.getLogin())) {
+                    return Response.error("Доступ запрещен: объект с индексом " + index + " принадлежит другому пользователю.");
+                }
+
+                // === 2. Удаление из БД ===
+                boolean deletedFromDb = dbManager.deleteById(id);
+
+                // === 3. Удаление из памяти ===
+                if (deletedFromDb) {
+                    proxy.removeAt(index);
+                    return Response.success("Элемент с индексом " + index + " удалён");
+                } else {
+                    return Response.error("Ошибка удаления из базы данных");
+                }
+            } catch (SecurityException e) {
+                return Response.error(e.getMessage());
+            } catch (Exception e) {
+                return Response.error("Ошибка выполнения команды: " + e.getMessage());
             }
-        } catch (SecurityException e) {
-            return Response.error(e.getMessage());
-        } catch (Exception e) {
-            return Response.error("Ошибка выполнения команды: " + e.getMessage());
         }
-    }
 
     @Override
     public String getDescription() {

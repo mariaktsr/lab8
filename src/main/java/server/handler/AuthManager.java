@@ -4,11 +4,10 @@ import common.model.User;
 import common.util.PasswordHasher;
 import server.db.DatabaseManager;
 
-//Менеджер аутентификации
-//отвечает за регистрацию новых пользователей, проверку учетных данных
+import java.sql.SQLException;
 
-
- public class AuthManager {
+//Менеджер аутентификации и регистрации пользователей.
+public class AuthManager {
 
     private final DatabaseManager dbManager;
 
@@ -19,13 +18,18 @@ import server.db.DatabaseManager;
         this.dbManager = dbManager;
     }
 
-    //Регистрирует нового пользователя в БД
+    //Регистрирует нового пользователя
     public boolean register(String login, String rawPassword) {
         if (login == null || login.trim().isEmpty() || rawPassword == null || rawPassword.isEmpty()) {
             return false;
         }
-        String hash = PasswordHasher.hash(rawPassword.trim());
-        return dbManager.register(login.trim(), hash);
+        try {
+            String hash = PasswordHasher.hash(rawPassword.trim());
+            return dbManager.register(login.trim(), hash);
+        } catch (SQLException e) {
+            System.err.println("Ошибка СУБД при регистрации: " + e.getMessage());
+            return false;
+        }
     }
 
     //Аутентифицирует пользователя
@@ -33,22 +37,28 @@ import server.db.DatabaseManager;
         if (login == null || rawPassword == null) {
             return null;
         }
-        String hash = PasswordHasher.hash(rawPassword.trim());
-        String authenticatedLogin = dbManager.authenticate(login.trim(), hash);
-
-        if (authenticatedLogin != null) {
-            return new User(authenticatedLogin, hash);
+        try {
+            String hash = PasswordHasher.hash(rawPassword.trim());
+            String authenticatedLogin = dbManager.authenticate(login.trim(), hash);
+            return authenticatedLogin != null ? new User(authenticatedLogin, hash) : null;
+        } catch (SQLException e) {
+            System.err.println("Ошибка СУБД при аутентификации: " + e.getMessage());
+            return null;
         }
-        return null;
     }
 
-    //Проверяет, является ли пользователь в запросе авторизованным
-    //(логин и пароль отправляются с каждым запросом)
-    //метод сверяет их с БД для подтверждения доступа
+    //Проверяет валидность учетных данных, переданных в запросе.
+    //Вызывается при обработке КАЖДОЙ команды (кроме login/register).
     public boolean verifyUser(User user) {
         if (user == null) {
             return false;
         }
-        return dbManager.authenticate(user.getLogin(), user.getPasswordHash()) != null;
+        try {
+            //сравниваем переданный хэш с хэшем из БД без повторного хэширования
+            return dbManager.authenticate(user.getLogin(), user.getPasswordHash()) != null;
+        } catch (SQLException e) {
+            System.err.println("Ошибка СУБД при верификации: " + e.getMessage());
+            return false;
+        }
     }
 }

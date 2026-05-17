@@ -48,7 +48,7 @@ public class CommandRegistry {
         register(CommandType.HELP, new HelpCommand(this::getAllCommands), false, false, 0, List.of(ValidatorConfig.argumentCount("help", 0)));
         register(CommandType.INFO, new InfoCommand(cm), false, false, 0, List.of(ValidatorConfig.noOp()));
         register(CommandType.SHOW, new ShowCommand(cm), false, false, 0, List.of(ValidatorConfig.noOp()));
-        register(CommandType.CLEAR, new ClearCommand(cm), false, false, 0, List.of(ValidatorConfig.noOp()));
+        register(CommandType.CLEAR, new ClearCommand(cm, dbm), false, false, 0, List.of(ValidatorConfig.noOp()));
         register(CommandType.SORT, new SortCommand(cm), false, false, 0, List.of(ValidatorConfig.noOp()));
         register(CommandType.SUM_OF_IMPACT_SPEED, new SumOfImpactSpeedCommand(cm), false, false, 0, List.of(ValidatorConfig.noOp()));
         register(CommandType.PRINT_FIELD_DESCENDING_MOOD, new PrintFieldDescendingMoodCommand(cm), false, false, 0, List.of(ValidatorConfig.noOp()));

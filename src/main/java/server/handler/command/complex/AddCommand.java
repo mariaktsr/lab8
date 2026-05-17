@@ -39,17 +39,13 @@ public class AddCommand implements Command {
             human.setOwner(user);
             human.setCreationDate(ZonedDateTime.now());
 
-            //генерируем ID через СУБД
-            long newId = dbManager.getNextIdFromSequence();
-            human.setId(newId);
-
             //сохраняем в БД
             boolean saved = dbManager.save(human);
 
             //если в БД успешно -> обновляем ПАМЯТЬ
             if (saved) {
                 manager.add(human);
-                return Response.success("Элемент успешно добавлен с ID: " + newId);
+                return Response.success("Элемент успешно добавлен с ID: " + human.getId());
             } else {
                 return Response.error("Ошибка сохранения в базу данных");
             }

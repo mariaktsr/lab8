@@ -4,84 +4,90 @@ import common.model.HumanBeing;
 import common.model.User;
 import common.request.Request;
 import common.response.Response;
-import server.db.DatabaseManager;
 import server.handler.CollectionManager;
 import server.handler.CollectionManagerProxy;
 import server.handler.ICollectionManager;
 import server.handler.command.Command;
+import server.db.DatabaseManager;
+
+
+import java.util.List;
 
 //Команда обновления элемента по ID
 
-public class UpdateCommand implements Command {
+    public class UpdateCommand implements Command {
 
-    private final ICollectionManager manager;
-    private final DatabaseManager dbManager;
+        private final ICollectionManager manager;
+        private final DatabaseManager dbManager;
 
-    public UpdateCommand(ICollectionManager manager, DatabaseManager dbManager) {
-        this.manager = manager;
-        this.dbManager = dbManager;
-    }
-
-    @Override
-    public Response execute(Request request) {
-        String[] args = request.getArguments();
-        HumanBeing updatedHuman = request.getData(HumanBeing.class);
-        User user = request.getUser();
-
-        if (args == null || args.length == 0) {
-            return Response.error("Команда update требует ID элемента!");
-        }
-        if (updatedHuman == null) {
-            return Response.error("Внутренняя ошибка: объект HumanBeing не передан");
-        }
-        if (user == null) {
-            return Response.error("Пользователь не аутентифицирован");
+        public UpdateCommand(ICollectionManager manager, DatabaseManager dbManager) {
+            this.manager = manager;
+            this.dbManager = dbManager;
         }
 
-        Long id;
-        try {
-            id = Long.parseLong(args[0].trim());
-        } catch (NumberFormatException e) {
-            return Response.error("ID должен быть числом!");
-        }
+        @Override
+        public Response execute(Request request) {
+            HumanBeing updatedHuman = request.getData(HumanBeing.class);
+            User user = request.getUser();
 
-        try {
-            //находим существующий элемент в памяти (чтобы узнать старого владельца)
-            //для поиска используем реальный менеджер, чтобы убедиться, что объект вообще существует в системе
-            HumanBeing existing = manager.getCollection().stream()
-                    .filter(h -> h.getId().equals(id))
-                    .findFirst()
-                    .orElse(null);
-
-            if (existing == null) {
-                return Response.error("Элемент с ID=" + id + " не найден!");
+            if (updatedHuman == null) {
+                return Response.error("Ошибка: объект не передан");
+            }
+            if (user == null) {
+                return Response.error("Ошибка: пользователь не аутентифицирован");
             }
 
-            //подготовка объекта к обновлению (сохраняем системные поля)
-            updatedHuman.setId(id);
-            updatedHuman.setCreationDate(existing.getCreationDate());
-            updatedHuman.setOwner(existing.getOwner());
-
-            //обновление в БД
-            boolean success = dbManager.update(updatedHuman);
-
-            //обновление в памяти через ПРОКСИ
-            if (success) {
-
-                CollectionManager realManager = (CollectionManager) manager;
-                CollectionManagerProxy proxy = new CollectionManagerProxy(realManager, user.getLogin());
-
-                proxy.update(id, updatedHuman);
-                return Response.success("Элемент с ID=" + id + " успешно обновлён");
-            } else {
-                return Response.error("Ошибка обновления элемента в базе данных");
+            Long id = updatedHuman.getId();
+            if (id == null) {
+                return Response.error("Ошибка: ID не может быть null");
             }
-        } catch (SecurityException e) {
-            return Response.error(e.getMessage());
-        } catch (Exception e) {
-            return Response.error("Ошибка выполнения команды: " + e.getMessage());
+
+            try {
+                // 1. ПРОВЕРКА ПРАВ ДО БД
+                // Создаем прокси для проверки владения
+                CollectionManagerProxy proxy = new CollectionManagerProxy((CollectionManager) manager, user.getLogin());
+
+                // Если метод isOwner не существует в вашем Proxy, используйте логику проверки вручную:
+                // boolean isOwner = manager.getCollection().stream()
+                //    .anyMatch(h -> h.getId().equals(id) && h.getOwner().getLogin().equals(user.getLogin()));
+
+                // Для надежности используем поиск в коллекции:
+                HumanBeing existingHuman = null;
+                for (HumanBeing h : manager.getCollection()) {
+                    if (h.getId().equals(id)) {
+                        existingHuman = h;
+                        break;
+                    }
+                }
+
+                if (existingHuman == null) {
+                    return Response.error("Ошибка: элемент с ID " + id + " не найден в коллекции");
+                }
+
+                if (!existingHuman.getOwner().getLogin().equals(user.getLogin())) {
+                    return Response.error("Доступ запрещен: элемент с ID " + id + " принадлежит другому пользователю");
+                }
+
+                // Сохраняем важные поля, которые нельзя перезаписывать данными от клиента
+                updatedHuman.setCreationDate(existingHuman.getCreationDate());
+                updatedHuman.setOwner(existingHuman.getOwner());
+                updatedHuman.setId(existingHuman.getId());
+
+                // 2. ОБНОВЛЕНИЕ БД
+                boolean dbResult = dbManager.update(updatedHuman);
+
+                // 3. ОБНОВЛЕНИЕ ПАМЯТИ (только если БД успешна)
+                if (dbResult) {
+                    proxy.update(id, updatedHuman); // Или manager.update(updatedHuman)
+                    return Response.success("Элемент с ID " + id + " успешно обновлен");
+                } else {
+                    return Response.error("Ошибка: не удалось обновить элемент в базе данных");
+                }
+
+            } catch (Exception e) {
+                return Response.error("Ошибка выполнения команды: " + e.getMessage());
+            }
         }
-    }
 
     @Override
     public String getDescription() {

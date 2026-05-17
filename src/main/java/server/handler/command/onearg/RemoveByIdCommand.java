@@ -41,16 +41,22 @@ public class RemoveByIdCommand implements Command {
         }
 
         try {
-            //удаляем из БД
+            // === 1. Сначала проверяем права через ПРОКСИ (до БД!) ===
+            CollectionManager realManager = (CollectionManager) manager;
+            CollectionManagerProxy proxy = new CollectionManagerProxy(realManager, user.getLogin());
+
+            // Проверяем, принадлежит ли элемент пользователю
+            // Если нет — прокси бросит SecurityException ДО обращения к БД
+            if (!proxy.isOwner(id, user.getLogin())) {
+                return Response.error("Доступ запрещен: объект с ID " + id + " принадлежит другому пользователю.");
+            }
+
+            // === 2. Только если права есть — удаляем из БД ===
             boolean deletedFromDb = dbManager.deleteById(id);
 
-            //удаляем из памяти через ПРОКСИ
+            // === 3. Если БД успешно — удаляем из памяти ===
             if (deletedFromDb) {
-
-                CollectionManager realManager = (CollectionManager) manager;
-                CollectionManagerProxy proxy = new CollectionManagerProxy(realManager, user.getLogin());
-
-                proxy.removeById(id);
+                proxy.removeById(id); // Теперь это безопасно
                 return Response.success("Элемент с ID " + id + " удалён");
             } else {
                 return Response.error("Элемент с ID " + id + " не найден в базе данных");
